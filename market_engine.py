@@ -1,3 +1,5 @@
+import sqlite3
+import datetime
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -42,6 +44,102 @@ NAME_TO_SYMBOL = {
     "蘋果": "AAPL",
 }
 
+# --- 訪客資料庫初始化與記錄模組 ---
+DB_FILE = "analytics.db"
+
+def init_db():
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS visitor_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT,
+            ip TEXT,
+            user_agent TEXT,
+            referrer TEXT,
+            visit_date TEXT,
+            visit_time TEXT,
+            duration_seconds INTEGER DEFAULT 0
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+init_db()
+
+def record_visit(session_id, ip, user_agent, referrer):
+    now = datetime.datetime.now()
+    visit_date = now.strftime("%Y-%m-%d")
+    visit_time = now.strftime("%H:%M:%S")
+    
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO visitor_logs (session_id, ip, user_agent, referrer, visit_date, visit_time, duration_seconds)
+        VALUES (?, ?, ?, ?, ?, ?, 0)
+    ''', (session_id, ip, user_agent, referrer, visit_date, visit_time))
+    conn.commit()
+    conn.close()
+
+def update_stay_duration(session_id, duration_seconds):
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    cursor.execute('''
+        UPDATE visitor_logs 
+        SET duration_seconds = max(duration_seconds, ?) 
+        WHERE session_id = ?
+    ''', (duration_seconds, session_id))
+    conn.commit()
+    conn.close()
+
+def get_analytics_summary():
+    conn = sqlite3.connect(DB_FILE)
+    cursor = conn.cursor()
+    
+    # 1. 總點擊數 (PV) 與 獨立訪客數 (UV)
+    cursor.execute("SELECT COUNT(*), COUNT(DISTINCT ip) FROM visitor_logs")
+    total_pv, total_uv = cursor.fetchone()
+    
+    # 2. 今日點擊數與獨立訪客
+    today_str = datetime.datetime.now().strftime("%Y-%m-%d")
+    cursor.execute("SELECT COUNT(*), COUNT(DISTINCT ip) FROM visitor_logs WHERE visit_date = ?", (today_str,))
+    today_pv, today_uv = cursor.fetchone()
+    
+    # 3. 平均停留時間 (秒)
+    cursor.execute("SELECT AVG(duration_seconds) FROM visitor_logs WHERE duration_seconds > 0")
+    avg_duration_row = cursor.fetchone()
+    avg_duration = round(avg_duration_row[0] or 0, 1)
+    
+    # 4. 前 5 大訪客來源 (Referrer)
+    cursor.execute('''
+        SELECT referrer, COUNT(*) as cnt 
+        FROM visitor_logs 
+        WHERE referrer != '' AND referrer IS NOT NULL 
+        GROUP BY referrer ORDER BY cnt DESC LIMIT 5
+    ''')
+    top_referrers = cursor.fetchall()
+    
+    # 5. 最近 10 筆造訪紀錄
+    cursor.execute('''
+        SELECT visit_date, visit_time, ip, duration_seconds, referrer 
+        FROM visitor_logs 
+        ORDER BY id DESC LIMIT 10
+    ''')
+    recent_logs = cursor.fetchall()
+    
+    conn.close()
+    
+    return {
+        "total_pv": total_pv or 0,
+        "total_uv": total_uv or 0,
+        "today_pv": today_pv or 0,
+        "today_uv": today_uv or 0,
+        "avg_duration": avg_duration,
+        "top_referrers": top_referrers,
+        "recent_logs": recent_logs
+    }
+
+# --- 股票行情與指標計算模組 ---
 
 def _extract_series(raw_df, col_name):
     if raw_df is None or raw_df.empty:
@@ -55,14 +153,12 @@ def _extract_series(raw_df, col_name):
         s = s.iloc[:, 0]
     return s.astype(float)
 
-
 def _clean_symbol_for_display(symbol):
     clean = symbol.strip().upper()
     for suff in (".TW", ".TWO"):
         if clean.endswith(suff):
             clean = clean[: -len(suff)]
     return clean
-
 
 def _resolve_user_query(raw_query):
     q = raw_query.strip()
@@ -74,7 +170,6 @@ def _resolve_user_query(raw_query):
     if q_upper in NAME_TO_SYMBOL:
         return NAME_TO_SYMBOL[q_upper]
     return q_upper
-
 
 def _fetch_stock_name(symbol_or_ticker, default_code):
     if default_code in KNOWN_NAMES:
@@ -89,7 +184,6 @@ def _fetch_stock_name(symbol_or_ticker, default_code):
     except Exception:
         pass
     return ""
-
 
 def _get_live_quote_bar(t_obj, now_local):
     today_norm = now_local.tz_localize(None).normalize()
@@ -123,7 +217,6 @@ def _get_live_quote_bar(t_obj, now_local):
     except Exception:
         pass
     return None
-
 
 def _fetch_yf_fresh_ohlcv(ticker_symbol, interval="1d", period="8y"):
     now_local = pd.Timestamp.now(tz="Asia/Taipei")
@@ -209,7 +302,6 @@ def _fetch_yf_fresh_ohlcv(ticker_symbol, interval="1d", period="8y"):
 
     return raw
 
-
 def _download_with_tw_fallback(symbol, interval, period):
     resolved_input = _resolve_user_query(symbol)
     cleaned = _clean_symbol_for_display(resolved_input)
@@ -230,7 +322,6 @@ def _download_with_tw_fallback(symbol, interval, period):
 
     return None, resolved_input, cleaned, cleaned
 
-
 def _align_daily_to_target(daily_df, target_index, default_map):
     target_naive = pd.to_datetime(target_index).tz_localize(None).normalize()
     src_naive = pd.to_datetime(daily_df.index).tz_localize(None).normalize()
@@ -246,7 +337,6 @@ def _align_daily_to_target(daily_df, target_index, default_map):
         else:
             out[col] = np.full(len(target_index), fallback)
     return out
-
 
 def get_market_data(ticker="^TWII", interval="1d", period="8y"):
     raw, resolved_symbol, clean_code, disp_title = _download_with_tw_fallback(ticker, interval=interval, period=period)
@@ -309,7 +399,6 @@ def get_market_data(ticker="^TWII", interval="1d", period="8y"):
 
     return df
 
-
 def _is_bottom_rebound_bar(df, idx):
     if idx < 3:
         return False
@@ -326,7 +415,6 @@ def _is_bottom_rebound_bar(df, idx):
     k, d = float(row.get("K", 50.0)), float(row.get("D", 50.0))
     rsi = float(row.get("RSI14", 50.0))
     return bool((hist > hist_prev and hist_prev < 0) or (k > d and k >= 35) or (rsi >= 50))
-
 
 def compute_synergy_signal(df):
     if df is None or df.empty:
@@ -358,9 +446,7 @@ def compute_synergy_signal(df):
     df["Is_VIX_Purple_Synergy"] = purple_filtered & vix_near_window.values
     return df
 
-
 def calibrate_formula_coefficients(df, forward_days=10):
-    """自動化係數最佳化搜尋器，用於提升歷史訊號一致性"""
     close = df["Close"].astype(float)
     fwd_ret = (close.shift(-forward_days) - close) / close.replace(0, np.nan) * 100.0
 

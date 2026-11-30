@@ -17,6 +17,7 @@
         .status-panel { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
         .badge { display: block; padding: 10px 14px; font-size: 15px; font-weight: bold; border-radius: 6px; margin-top: 8px; background: #1e293b; color: #fbbf24; }
         .chart-container { position: relative; height: 65vh; width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; box-sizing: border-box; }
+        .admin-link { color: #64748b; font-size: 12px; text-decoration: none; margin-left: 10px; }
     </style>
 </head>
 <body>
@@ -27,6 +28,7 @@
         <input type="text" id="searchInput" value="^TWII" placeholder="輸入代號/名稱">
         <button onclick="fetchData()">查詢</button>
         <button class="btn-toggle" id="autoBtn" onclick="toggleAutoRefresh()">自動15秒：開 (15s)</button>
+        <a href="/admin" class="admin-link" target="_blank">管理後台</a>
     </div>
 </div>
 
@@ -44,7 +46,17 @@
     let chartInstance = null;
     let autoRefresh = true;
     let countdown = 15;
-    let timer = null;
+    let startTime = Date.now();
+
+    // 停留時間心跳包 (每 5 秒傳送一次停留秒數)
+    setInterval(() => {
+        const duration = Math.floor((Date.now() - startTime) / 1000);
+        fetch('/api/ping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ duration: duration })
+        }).catch(() => {});
+    }, 5000);
 
     async function fetchData() {
         const symbol = document.getElementById('searchInput').value.trim() || '^TWII';
