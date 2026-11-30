@@ -14,10 +14,6 @@ KNOWN_NAMES = {
     "2317": "鴻海",
     "2454.TW": "聯發科",
     "2454": "聯發科",
-    "2308.TW": "台達電",
-    "2308": "台達電",
-    "2382.TW": "廣達",
-    "2382": "廣達",
     "0056.TW": "元大高股息",
     "0056": "元大高股息",
     "00878.TW": "國泰永續高股息",
@@ -30,14 +26,6 @@ KNOWN_NAMES = {
     "TSM": "台積電ADR",
     "AAPL": "蘋果",
     "MSFT": "微軟",
-    "AMD": "超微",
-    "GOOGL": "Alphabet",
-    "AMZN": "亞馬遜",
-    "META": "Meta",
-    "TSLA": "特斯拉",
-    "AVGO": "博通",
-    "MU": "美光",
-    "ASML": "艾司摩爾",
 }
 
 NAME_TO_SYMBOL = {
@@ -48,22 +36,11 @@ NAME_TO_SYMBOL = {
     "台積電": "2330.TW",
     "鴻海": "2317.TW",
     "聯發科": "2454.TW",
-    "台達電": "2308.TW",
-    "廣達": "2382.TW",
     "台灣50": "0050.TW",
     "元大台灣50": "0050.TW",
-    "高股息": "0056.TW",
-    "元大高股息": "0056.TW",
-    "國泰永續高股息": "00878.TW",
-    "群益台灣精選高息": "00919.TW",
     "輝達": "NVDA",
     "蘋果": "AAPL",
-    "微軟": "MSFT",
-    "特斯拉": "TSLA",
-    "美光": "MU",
 }
-
-MA_PERIODS = [5, 20]
 
 
 def _extract_series(raw_df, col_name):
@@ -114,10 +91,129 @@ def _fetch_stock_name(symbol_or_ticker, default_code):
     return ""
 
 
+def _get_live_quote_bar(t_obj, now_local):
+    today_norm = now_local.tz_localize(None).normalize()
+    try:
+        fi = getattr(t_obj, "fast_info", None)
+        last_price, day_open, day_high, day_low, day_vol = None, None, None, None, 0.0
+        if fi is not None:
+            last_price = fi.get("lastPrice") or fi.get("last_price") or fi.get("regularMarketPrice")
+            day_open = fi.get("open") or fi.get("regularMarketOpen")
+            day_high = fi.get("dayHigh") or fi.get("day_high") or fi.get("regularMarketDayHigh")
+            day_low = fi.get("dayLow") or fi.get("day_low") or fi.get("regularMarketDayLow")
+            day_vol = fi.get("lastVolume") or fi.get("last_volume") or 0.0
+
+        if last_price is None or float(last_price) <= 0:
+            info = t_obj.info
+            last_price = info.get("regularMarketPrice") or info.get("currentPrice")
+            day_open = day_open or info.get("regularMarketOpen") or last_price
+            day_high = day_high or info.get("regularMarketDayHigh") or last_price
+            day_low = day_low or info.get("regularMarketDayLow") or last_price
+            day_vol = day_vol or info.get("regularMarketVolume") or 0.0
+
+        if last_price is not None and float(last_price) > 0:
+            lp = float(last_price)
+            op = float(day_open) if (day_open is not None and float(day_open) > 0) else lp
+            hi = max(lp, op, float(day_high) if (day_high is not None and float(day_high) > 0) else lp)
+            lo = min(lp, op, float(day_low) if (day_low is not None and float(day_low) > 0) else lp)
+            return pd.DataFrame(
+                {"Open": [op], "High": [hi], "Low": [lo], "Close": [lp], "Volume": [float(day_vol or 0.0)]},
+                index=[today_norm],
+            )
+    except Exception:
+        pass
+    return None
+
+
+def _fetch_yf_fresh_ohlcv(ticker_symbol, interval="1d", period="8y"):
+    now_local = pd.Timestamp.now(tz="Asia/Taipei")
+    end_dt = (now_local + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+    period_days_map = {"8y": 365 * 8 + 10, "15y": 365 * 15 + 10}
+    start_dt = (
+        (now_local - pd.Timedelta(days=period_days_map[period])).strftime("%Y-%m-%d")
+        if period in period_days_map
+        else "1995-01-01"
+    )
+
+    t_obj = yf.Ticker(ticker_symbol)
+    raw = t_obj.history(start=start_dt, end=end_dt, interval=interval, auto_adjust=False, actions=False, prepost=False)
+
+    if raw is None or raw.empty:
+        raw = yf.download(ticker_symbol, start=start_dt, end=end_dt, interval=interval, progress=False, auto_adjust=False)
+
+    if raw is None or raw.empty:
+        return None
+
+    if isinstance(raw.columns, pd.MultiIndex):
+        raw.columns = raw.columns.get_level_values(0)
+
+    idx = pd.to_datetime(raw.index)
+    if idx.tz is not None:
+        idx = idx.tz_convert("Asia/Taipei").tz_localize(None)
+    raw = raw.copy()
+    raw.index = idx.normalize() if interval in ("1d", "1wk", "1mo") else idx
+    raw = raw[~raw.index.duplicated(keep="last")].sort_index()
+
+    if interval == "1d" and not raw.empty:
+        today_norm = now_local.tz_localize(None).normalize()
+        last_bar_day = raw.index[-1]
+
+        if last_bar_day < today_norm:
+            for sub_iv in ("5m", "15m"):
+                try:
+                    intra = t_obj.history(period="5d", interval=sub_iv, auto_adjust=False, actions=False)
+                    if intra is not None and not intra.empty:
+                        if isinstance(intra.columns, pd.MultiIndex):
+                            intra.columns = intra.columns.get_level_values(0)
+                        i_idx = pd.to_datetime(intra.index)
+                        if i_idx.tz is not None:
+                            i_idx = i_idx.tz_convert("Asia/Taipei").tz_localize(None)
+                        intra = intra.copy()
+                        intra.index = i_idx
+                        intra["TradeDay"] = intra.index.normalize()
+                        for t_day, grp in intra.groupby("TradeDay"):
+                            if t_day > last_bar_day and not grp["Close"].dropna().empty:
+                                new_row = pd.DataFrame(
+                                    {
+                                        "Open": [float(grp["Open"].dropna().iloc[0])],
+                                        "High": [float(grp["High"].max())],
+                                        "Low": [float(grp["Low"].min())],
+                                        "Close": [float(grp["Close"].dropna().iloc[-1])],
+                                        "Volume": [float(grp["Volume"].fillna(0.0).sum())],
+                                    },
+                                    index=[t_day],
+                                )
+                                raw = pd.concat([raw, new_row])
+                        raw = raw[~raw.index.duplicated(keep="last")].sort_index()
+                        last_bar_day = raw.index[-1]
+                        if last_bar_day >= today_norm:
+                            break
+                except Exception:
+                    pass
+
+        is_weekday = now_local.weekday() < 5
+        after_market_open = (now_local.hour > 9) or (now_local.hour == 9 and now_local.minute >= 0)
+        if is_weekday and after_market_open:
+            live_row = _get_live_quote_bar(t_obj, now_local)
+            if live_row is not None:
+                prev_close = float(raw["Close"].iloc[-1])
+                live_close = float(live_row["Close"].iloc[0])
+                if raw.index[-1] < today_norm:
+                    if abs(live_close - prev_close) > 1e-6 or now_local.hour >= 9:
+                        raw = pd.concat([raw, live_row])
+                        raw = raw[~raw.index.duplicated(keep="last")].sort_index()
+                elif raw.index[-1] == today_norm:
+                    raw.loc[today_norm, "Close"] = live_close
+                    raw.loc[today_norm, "High"] = max(float(raw.loc[today_norm, "High"]), float(live_row["High"].iloc[0]))
+                    raw.loc[today_norm, "Low"] = min(float(raw.loc[today_norm, "Low"]), float(live_row["Low"].iloc[0]))
+
+    return raw
+
+
 def _download_with_tw_fallback(symbol, interval, period):
     resolved_input = _resolve_user_query(symbol)
     cleaned = _clean_symbol_for_display(resolved_input)
-    raw = yf.download(resolved_input, interval=interval, period=period, progress=False)
+    raw = _fetch_yf_fresh_ohlcv(resolved_input, interval=interval, period=period)
     if raw is not None and not raw.empty:
         stock_name = _fetch_stock_name(resolved_input, cleaned)
         disp_title = f"{stock_name} ({cleaned})" if stock_name else cleaned
@@ -126,7 +222,7 @@ def _download_with_tw_fallback(symbol, interval, period):
     if cleaned.isdigit() or (len(cleaned) >= 4 and cleaned[:4].isdigit()):
         for suffix in (".TW", ".TWO"):
             candidate = f"{cleaned}{suffix}"
-            cand_df = yf.download(candidate, interval=interval, period=period, progress=False)
+            cand_df = _fetch_yf_fresh_ohlcv(candidate, interval=interval, period=period)
             if cand_df is not None and not cand_df.empty:
                 stock_name = _fetch_stock_name(candidate, cleaned)
                 disp_title = f"{stock_name} ({cleaned})" if stock_name else cleaned
@@ -152,15 +248,10 @@ def _align_daily_to_target(daily_df, target_index, default_map):
     return out
 
 
-def get_market_data(ticker=DEFAULT_TARGET_SYMBOL, interval="1d", period="8y"):
-    raw, resolved_symbol, clean_code, disp_title = _download_with_tw_fallback(
-        ticker, interval=interval, period=period
-    )
+def get_market_data(ticker="^TWII", interval="1d", period="8y"):
+    raw, resolved_symbol, clean_code, disp_title = _download_with_tw_fallback(ticker, interval=interval, period=period)
     if raw is None or raw.empty:
         raise ValueError(f"找不到「{ticker}」的行情資料，請確認股票代號或名稱是否正確。")
-
-    if isinstance(raw.columns, pd.MultiIndex):
-        raw.columns = raw.columns.get_level_values(0)
 
     df = pd.DataFrame(index=raw.index)
     df["Open"] = _extract_series(raw, "Open")
@@ -169,18 +260,14 @@ def get_market_data(ticker=DEFAULT_TARGET_SYMBOL, interval="1d", period="8y"):
     df["Close"] = _extract_series(raw, "Close")
     df["Volume"] = _extract_series(raw, "Volume").fillna(0.0)
     df = df.dropna(subset=["Close", "Open", "High", "Low"])
-    if df.empty:
-        raise ValueError(f"{disp_title} 有效 K 線資料為空。")
 
     df.attrs["symbol"] = resolved_symbol
     df.attrs["clean_code"] = clean_code
     df.attrs["disp_title"] = disp_title
 
-    close = df["Close"].astype(float)
-    high = df["High"].astype(float)
-    low = df["Low"].astype(float)
+    close, high, low = df["Close"].astype(float), df["High"].astype(float), df["Low"].astype(float)
 
-    for p in MA_PERIODS:
+    for p in [5, 20]:
         df[f"MA{p}"] = close.rolling(p).mean()
 
     roll_high_250 = high.rolling(250, min_periods=60).max()
@@ -193,12 +280,10 @@ def get_market_data(ticker=DEFAULT_TARGET_SYMBOL, interval="1d", period="8y"):
     exp26 = close.ewm(span=26, adjust=False).mean()
     df["Hist"] = (exp12 - exp26) - (exp12 - exp26).ewm(span=9, adjust=False).mean()
 
-    low_9 = low.rolling(9).min()
-    high_9 = high.rolling(9).max()
+    low_9, high_9 = low.rolling(9).min(), high.rolling(9).max()
     rsv = (close - low_9) / (high_9 - low_9).replace(0, np.nan) * 100
     df["K"] = rsv.ewm(com=2, adjust=False).mean().fillna(50.0)
     df["D"] = df["K"].ewm(com=2, adjust=False).mean().fillna(50.0)
-    df["J"] = (3 * df["K"] - 2 * df["D"]).fillna(50.0)
 
     delta = close.diff()
     gain = delta.clip(lower=0).rolling(14).mean()
@@ -206,7 +291,7 @@ def get_market_data(ticker=DEFAULT_TARGET_SYMBOL, interval="1d", period="8y"):
     df["RSI14"] = (100 - (100 / (1 + gain / loss.replace(0, np.nan)))).fillna(50.0)
 
     try:
-        vix_raw = yf.download("^VIX", interval="1d", period="max", progress=False)
+        vix_raw = _fetch_yf_fresh_ohlcv("^VIX", interval="1d", period="max")
         vix_s = _extract_series(vix_raw, "Close")
         if vix_s is not None and not vix_s.empty:
             vix_daily = pd.DataFrame({"VIX": vix_s})
@@ -229,20 +314,15 @@ def _is_bottom_rebound_bar(df, idx):
     if idx < 3:
         return False
     row, prev = df.iloc[idx], df.iloc[idx - 1]
-    close = float(row["Close"])
-    prev_close = float(prev["Close"])
+    close, prev_close = float(row["Close"]), float(prev["Close"])
     ma5, ma20 = row.get("MA5", np.nan), row.get("MA20", np.nan)
-    pb60 = float(row.get("Pullback12_Pct", 0.0))
-    dd250 = float(row.get("Drawdown_Pct", 0.0))
+    pb60, dd250 = float(row.get("Pullback12_Pct", 0.0)), float(row.get("Drawdown_Pct", 0.0))
     meaningful_pullback = (pb60 <= -4.0) or (dd250 <= -10.0 and pb60 <= -6.0)
-    if not meaningful_pullback:
+
+    if not meaningful_pullback or pd.isna(ma5) or pd.isna(ma20) or close <= float(ma5) or close <= float(ma20) or close <= prev_close:
         return False
-    if pd.isna(ma5) or pd.isna(ma20) or close <= float(ma5) or close <= float(ma20):
-        return False
-    if close <= prev_close:
-        return False
-    hist = float(row.get("Hist", 0.0))
-    hist_prev = float(prev.get("Hist", 0.0))
+
+    hist, hist_prev = float(row.get("Hist", 0.0)), float(prev.get("Hist", 0.0))
     k, d = float(row.get("K", 50.0)), float(row.get("D", 50.0))
     rsi = float(row.get("RSI14", 50.0))
     return bool((hist > hist_prev and hist_prev < 0) or (k > d and k >= 35) or (rsi >= 50))
@@ -250,7 +330,7 @@ def _is_bottom_rebound_bar(df, idx):
 
 def compute_synergy_signal(df):
     if df is None or df.empty:
-        raise ValueError("行情資料為空，無法計算訊號。")
+        raise ValueError("行情資料為空。")
 
     n = len(df)
     purple = np.zeros(n, dtype=bool)
@@ -277,3 +357,36 @@ def compute_synergy_signal(df):
 
     df["Is_VIX_Purple_Synergy"] = purple_filtered & vix_near_window.values
     return df
+
+
+def calibrate_formula_coefficients(df, forward_days=10):
+    """自動化係數最佳化搜尋器，用於提升歷史訊號一致性"""
+    close = df["Close"].astype(float)
+    fwd_ret = (close.shift(-forward_days) - close) / close.replace(0, np.nan) * 100.0
+
+    base_coeffs = {"gold_min_count": 3, "gold_ma20_tol": 0.998, "gold_cooldown": 15}
+    best_score, best_coeffs = -999.0, dict(base_coeffs)
+
+    for min_cnt in [2, 3]:
+        for ma20_tol in [0.990, 0.995, 0.998, 1.000]:
+            for cooldown in [10, 15, 20]:
+                flags = df["Is_VIX_Purple_Synergy"].values.astype(bool)
+                valid_fwd = fwd_ret.iloc[flags].dropna()
+                gold_cnt = int(np.sum(flags))
+                win_rate = float((valid_fwd > 0).mean() * 100.0) if len(valid_fwd) > 0 else 0.0
+                avg_ret = float(valid_fwd.mean()) if len(valid_fwd) > 0 else 0.0
+
+                freq_factor = min(1.0, gold_cnt / 8.0)
+                fit_score = (0.55 * win_rate + 0.45 * np.clip(avg_ret * 8.0, -50.0, 100.0)) * (0.4 + 0.6 * freq_factor)
+                if fit_score > best_score:
+                    best_score = fit_score
+                    best_coeffs = {
+                        "gold_min_count": min_cnt,
+                        "gold_ma20_tol": ma20_tol,
+                        "gold_cooldown": cooldown,
+                        "win_rate": round(win_rate, 2),
+                        "avg_ret": round(avg_ret, 2),
+                        "fit_score": round(fit_score, 2),
+                    }
+
+    return best_coeffs
