@@ -6,27 +6,178 @@
     <title>市場買點與恐慌指標看盤網頁版</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        body { background-color: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 16px; }
-        .top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; background: #1e293b; padding: 12px 18px; border-radius: 8px; margin-bottom: 12px; }
-        .controls { display: flex; gap: 8px; align-items: center; }
-        input, button { padding: 8px 12px; font-size: 14px; font-weight: bold; border-radius: 6px; border: none; }
-        input { background: #0f172a; color: #fff; border: 1px solid #475569; }
-        button { background: #0284c7; color: white; cursor: pointer; }
-        button:hover { background: #0369a1; }
-        .btn-toggle { background: #15803d; }
-        .status-panel { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
-        .badge { display: block; padding: 10px 14px; font-size: 15px; font-weight: bold; border-radius: 6px; margin-top: 8px; background: #1e293b; color: #fbbf24; }
-        .chart-container { position: relative; height: 65vh; width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; box-sizing: border-box; }
-        .admin-link { color: #64748b; font-size: 12px; text-decoration: none; margin-left: 10px; }
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 16px;
+        }
+        .top-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            background: #1e293b;
+            padding: 12px 18px;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+        .title-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .tag-1y {
+            background: #0f172a;
+            color: #38bdf8;
+            border: 1px solid #38bdf8;
+            font-size: 12px;
+            font-weight: bold;
+            padding: 3px 8px;
+            border-radius: 999px;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+        input, button {
+            padding: 8px 12px;
+            font-size: 14px;
+            font-weight: bold;
+            border-radius: 6px;
+            border: none;
+        }
+        input {
+            background: #0f172a;
+            color: #fff;
+            border: 1px solid #475569;
+            width: 140px;
+        }
+        button {
+            background: #0284c7;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0369a1;
+        }
+        .btn-toggle {
+            background: #15803d;
+        }
+        .btn-reset {
+            background: #334155;
+            color: #e2e8f0;
+        }
+        .status-panel {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 14px 16px;
+            margin-bottom: 12px;
+        }
+        .badge {
+            display: block;
+            padding: 10px 14px;
+            font-size: 15px;
+            font-weight: bold;
+            border-radius: 6px;
+            margin-top: 8px;
+            background: #1e293b;
+            color: #fbbf24;
+        }
+        .chart-card {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 12px;
+            box-sizing: border-box;
+        }
+        .chart-container {
+            position: relative;
+            height: 54vh;
+            min-height: 300px;
+            width: 100%;
+        }
+        .range-section {
+            margin-top: 12px;
+            padding: 10px 12px 6px;
+            background: #111827;
+            border: 1px solid #334155;
+            border-radius: 8px;
+        }
+        .range-header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #cbd5e1;
+            margin-bottom: 8px;
+        }
+        .range-track-wrap {
+            position: relative;
+            height: 46px;
+            user-select: none;
+            touch-action: none;
+        }
+        #rangeCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            border-radius: 6px;
+            cursor: crosshair;
+        }
+        .range-handle {
+            position: absolute;
+            top: 0;
+            width: 14px;
+            height: 100%;
+            margin-left: -7px;
+            background: rgba(56, 189, 248, 0.25);
+            border-left: 3px solid #ffffff;
+            border-right: 3px solid #ffffff;
+            border-radius: 3px;
+            cursor: ew-resize;
+            z-index: 3;
+        }
+        .range-handle::after {
+            content: "⋮";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -52%);
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+        .admin-link {
+            color: #94a3b8;
+            font-size: 13px;
+            text-decoration: none;
+            margin-left: 6px;
+        }
+        .admin-link:hover {
+            color: #38bdf8;
+        }
     </style>
 </head>
 <body>
 
 <div class="top-bar">
-    <h2 id="headerTitle" style="margin:0; font-size: 18px;">加權指數 (^TWII)</h2>
+    <div class="title-group">
+        <h2 id="headerTitle" style="margin:0; font-size: 18px;">加權指數 (^TWII)</h2>
+        <span class="tag-1y">僅載入近 1 年</span>
+    </div>
     <div class="controls">
         <input type="text" id="searchInput" value="^TWII" placeholder="輸入代號/名稱">
-        <button onclick="fetchData()">查詢</button>
+        <button onclick="fetchData(false)">查詢</button>
+        <button class="btn-reset" onclick="resetRange()">顯示近1年全區間</button>
         <button class="btn-toggle" id="autoBtn" onclick="toggleAutoRefresh()">自動15秒：開 (15s)</button>
         <a href="/admin" class="admin-link" target="_blank">管理後台</a>
     </div>
@@ -38,17 +189,43 @@
     <div id="etaLabel" class="badge">買點判斷：計算行情訊號中...</div>
 </div>
 
-<div class="chart-container">
-    <canvas id="mainChart"></canvas>
+<div class="chart-card">
+    <div class="chart-container">
+        <canvas id="mainChart"></canvas>
+    </div>
+
+    <div class="range-section">
+        <div class="range-header">
+            <span id="rangeText">選取區間：載入中...（拖曳左右邊界縮放、拖曳中間移動，或點擊區間切換）</span>
+            <span style="color:#94a3b8; font-size:12px;">提示：移動滑鼠查看當日數值，點擊圖表可鎖定／解除鎖定日期</span>
+        </div>
+        <div class="range-track-wrap" id="rangeTrackWrap">
+            <canvas id="rangeCanvas"></canvas>
+            <div class="range-handle" id="leftHandle" title="拖曳調整起點"></div>
+            <div class="range-handle" id="rightHandle" title="拖曳調整終點"></div>
+        </div>
+    </div>
 </div>
 
 <script>
+    const MIN_VISIBLE_BARS = 15;
+    let fullData = [];
+    let viewStart = 0;
+    let viewEnd = 0;
+    let selectedIdx = null;
+    let pinnedIdx = null;
+
     let chartInstance = null;
     let autoRefresh = true;
     let countdown = 15;
     let startTime = Date.now();
+    let isFetching = false;
 
-    // 停留時間心跳包 (每 5 秒傳送一次停留秒數)
+    let dragMode = null; // 'left' | 'right' | 'move' | null
+    let dragStartX = 0;
+    let dragInitStart = 0;
+    let dragInitEnd = 0;
+
     setInterval(() => {
         const duration = Math.floor((Date.now() - startTime) / 1000);
         fetch('/api/ping', {
@@ -58,72 +235,459 @@
         }).catch(() => {});
     }, 5000);
 
-    async function fetchData() {
+    async function fetchData(isAuto = false) {
+        if (isFetching) return;
+        isFetching = true;
+
         const symbol = document.getElementById('searchInput').value.trim() || '^TWII';
         try {
-            const res = await fetch(`/api/stock_data?symbol=${encodeURIComponent(symbol)}`);
+            const res = await fetch(`/api/stock_data?symbol=${encodeURIComponent(symbol)}&interval=1d&period=1y`);
             const json = await res.json();
-            if(json.status === 'success') {
+            if (json.status === 'success') {
+                const prevLen = fullData.length;
+                const wasAtEnd = prevLen === 0 || viewEnd >= prevLen;
+                const wasSelectedLatest = selectedIdx === null || (prevLen > 0 && selectedIdx >= prevLen - 1);
+
+                fullData = json.data || [];
                 document.getElementById('headerTitle').innerText = json.title;
-                renderChart(json.data, json.title);
-                updateSummary(json.data);
-            } else {
+
+                if (fullData.length > 0) {
+                    const lastIdx = fullData.length - 1;
+                    if (!isAuto || prevLen === 0) {
+                        const defaultSpan = Math.min(fullData.length, 90);
+                        viewStart = Math.max(0, fullData.length - defaultSpan);
+                        viewEnd = fullData.length;
+                        pinnedIdx = null;
+                        selectedIdx = lastIdx;
+                    } else {
+                        if (wasAtEnd) {
+                            const span = Math.max(MIN_VISIBLE_BARS, Math.min(fullData.length, viewEnd - viewStart));
+                            viewEnd = fullData.length;
+                            viewStart = Math.max(0, viewEnd - span);
+                        } else {
+                            viewEnd = Math.min(fullData.length, Math.max(MIN_VISIBLE_BARS, viewEnd));
+                            viewStart = Math.max(0, Math.min(viewStart, viewEnd - MIN_VISIBLE_BARS));
+                        }
+
+                        if (pinnedIdx !== null) {
+                            pinnedIdx = Math.max(0, Math.min(lastIdx, pinnedIdx));
+                            selectedIdx = pinnedIdx;
+                        } else if (wasSelectedLatest || selectedIdx === null) {
+                            selectedIdx = lastIdx;
+                        } else {
+                            selectedIdx = Math.max(0, Math.min(lastIdx, selectedIdx));
+                        }
+                    }
+
+                    renderAllViews();
+                }
+            } else if (!isAuto) {
                 alert(json.message);
             }
-        } catch(e) {
-            console.error(e);
+        } catch (e) {
+            if (!isAuto) console.error(e);
+        } finally {
+            isFetching = false;
         }
     }
 
-    function updateSummary(data) {
-        if(!data || data.length === 0) return;
-        const latest = data[data.length - 1];
-        document.getElementById('dateInfo').innerText = `查看日期：${latest.date}（最新資料日）`;
-        document.getElementById('priceInfo').innerText = `當日價格：${latest.close.toLocaleString()} ｜ 恐慌指數：${latest.vix} ｜ KD動能：${latest.k} / ${latest.d}`;
-        
+    function resetRange() {
+        if (!fullData.length) return;
+        viewStart = 0;
+        viewEnd = fullData.length;
+        selectedIdx = Math.max(viewStart, Math.min(viewEnd - 1, selectedIdx ?? fullData.length - 1));
+        renderAllViews();
+    }
+
+    function renderAllViews() {
+        renderMainChart();
+        renderRangeSlider();
+        const activeIdx = selectedIdx !== null ? selectedIdx : Math.max(0, fullData.length - 1);
+        updateSummary(activeIdx);
+    }
+
+    function updateSummary(idx) {
+        if (!fullData.length) return;
+        const clamped = Math.max(0, Math.min(fullData.length - 1, idx));
+        const item = fullData[clamped];
+        const latest = fullData[fullData.length - 1];
+        const lockText = pinnedIdx === clamped ? ' 【已點選鎖定，再點一下解除】' : '';
+
+        document.getElementById('dateInfo').innerText =
+            `查看日期：${item.date}（最新資料日：${latest.date}）${lockText}`;
+        document.getElementById('priceInfo').innerText =
+            `當日價格：${item.close.toLocaleString()} ｜ 恐慌指數：${item.vix} ｜ KD動能：${item.k} / ${item.d}`;
+
         const badge = document.getElementById('etaLabel');
-        if(latest.signal) {
-            badge.innerText = "🟢 【今日出現翻身買點！】恐慌已過且股價站穩均線";
-            badge.style.background = "#064e3b"; badge.style.color = "#6ee7b7";
-        } else if(latest.vix >= 23.0) {
+        if (item.signal) {
+            badge.innerText = "🟢 【出現翻身買點！】恐慌已過且股價站穩均線";
+            badge.style.background = "#064e3b";
+            badge.style.color = "#6ee7b7";
+        } else if (item.vix >= 23.0) {
             badge.innerText = "🟡 【黃金觀察期】恐慌指標偏高，等待站穩均線出現買點";
-            badge.style.background = "#451a03"; badge.style.color = "#fcd34d";
+            badge.style.background = "#451a03";
+            badge.style.color = "#fcd34d";
         } else {
             badge.innerText = "⚪ 【平常心持有】觀察市場技術面打底狀態";
-            badge.style.background = "#1e293b"; badge.style.color = "#e2e8f0";
+            badge.style.background = "#1e293b";
+            badge.style.color = "#e2e8f0";
         }
     }
 
-    function renderChart(data, title) {
-        const labels = data.map(d => d.date);
-        const closes = data.map(d => d.close);
-        const ma5 = data.map(d => d.ma5);
-        const ma20 = data.map(d => d.ma20);
-        const signals = data.map(d => d.signal ? d.close : null);
+    function renderMainChart() {
+        if (!fullData.length) return;
+        const sliceData = fullData.slice(viewStart, viewEnd);
+        const labels = sliceData.map(d => d.date);
+        const closes = sliceData.map(d => d.close);
+        const ma5 = sliceData.map(d => d.ma5);
+        const ma20 = sliceData.map(d => d.ma20);
+        const signals = sliceData.map(d => d.signal ? d.close : null);
+
+        const activeRel = (selectedIdx !== null && selectedIdx >= viewStart && selectedIdx < viewEnd)
+            ? selectedIdx - viewStart
+            : sliceData.length - 1;
+
+        const cursorPlugin = {
+            id: 'verticalCursorLine',
+            afterDatasetsDraw(chart) {
+                if (activeRel < 0 || activeRel >= labels.length) return;
+                const { ctx, chartArea, scales } = chart;
+                if (!chartArea || !scales.x) return;
+                const xPos = scales.x.getPixelForValue(activeRel);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.setLineDash([5, 4]);
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = pinnedIdx !== null ? '#fbbf24' : '#38bdf8';
+                ctx.moveTo(xPos, chartArea.top);
+                ctx.lineTo(xPos, chartArea.bottom);
+                ctx.stroke();
+
+                const yVal = closes[activeRel];
+                if (typeof yVal === 'number' && scales.y) {
+                    const yPos = scales.y.getPixelForValue(yVal);
+                    ctx.setLineDash([]);
+                    ctx.beginPath();
+                    ctx.arc(xPos, yPos, 5.5, 0, Math.PI * 2);
+                    ctx.fillStyle = pinnedIdx !== null ? '#fbbf24' : '#ef4444';
+                    ctx.fill();
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        };
 
         const ctx = document.getElementById('mainChart').getContext('2d');
-        if(chartInstance) chartInstance.destroy();
+        if (chartInstance) chartInstance.destroy();
 
         chartInstance = new Chart(ctx, {
             type: 'line',
             data: {
                 labels: labels,
                 datasets: [
-                    { label: '買點訊號', data: signals, pointStyle: 'triangle', pointRadius: 10, backgroundColor: '#10b981', borderColor: '#ffffff', showLine: false },
-                    { label: '收盤價', data: closes, borderColor: '#ffffff', borderWidth: 2, pointRadius: 0 },
-                    { label: '5日均線', data: ma5, borderColor: '#38bdf8', borderWidth: 1.5, pointRadius: 0 },
-                    { label: '20日均線', data: ma20, borderColor: '#facc15', borderWidth: 1.5, pointRadius: 0 }
+                    {
+                        label: '買點訊號',
+                        data: signals,
+                        pointStyle: 'triangle',
+                        pointRadius: 9,
+                        pointHoverRadius: 11,
+                        backgroundColor: '#10b981',
+                        borderColor: '#ffffff',
+                        borderWidth: 1.5,
+                        showLine: false
+                    },
+                    {
+                        label: '收盤價',
+                        data: closes,
+                        borderColor: '#ffffff',
+                        backgroundColor: 'transparent',
+                        borderWidth: 2.2,
+                        pointRadius: 0,
+                        pointHoverRadius: 5,
+                        tension: 0.1
+                    },
+                    {
+                        label: '5日均線',
+                        data: ma5,
+                        borderColor: '#38bdf8',
+                        backgroundColor: 'transparent',
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.1
+                    },
+                    {
+                        label: '20日均線',
+                        data: ma20,
+                        borderColor: '#facc15',
+                        backgroundColor: 'transparent',
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        pointHoverRadius: 4,
+                        tension: 0.1
+                    }
                 ]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                scales: {
-                    x: { ticks: { color: '#cbd5e1' }, grid: { color: '#1e293b' } },
-                    y: { ticks: { color: '#cbd5e1' }, grid: { color: '#1e293b' } }
+                animation: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
                 },
-                plugins: { legend: { labels: { color: '#f8fafc' } } }
+                onHover(event, elements) {
+                    if (pinnedIdx !== null) return;
+                    if (elements && elements.length > 0) {
+                        const relIdx = elements[0].index;
+                        const absIdx = viewStart + relIdx;
+                        if (absIdx !== selectedIdx) {
+                            selectedIdx = absIdx;
+                            updateSummary(selectedIdx);
+                            chartInstance.draw();
+                        }
+                    }
+                },
+                onClick(event, elements) {
+                    let relIdx = null;
+                    if (elements && elements.length > 0) {
+                        relIdx = elements[0].index;
+                    } else if (chartInstance.scales && chartInstance.scales.x) {
+                        const xVal = chartInstance.scales.x.getValueForPixel(event.x);
+                        if (typeof xVal === 'number') {
+                            relIdx = Math.max(0, Math.min(sliceData.length - 1, Math.round(xVal)));
+                        }
+                    }
+                    if (relIdx === null) return;
+
+                    const absIdx = viewStart + relIdx;
+                    if (pinnedIdx === absIdx) {
+                        pinnedIdx = null;
+                    } else {
+                        pinnedIdx = absIdx;
+                    }
+                    selectedIdx = absIdx;
+                    updateSummary(selectedIdx);
+                    chartInstance.draw();
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#cbd5e1', maxTicksLimit: 10 },
+                        grid: { color: '#1e293b' }
+                    },
+                    y: {
+                        ticks: { color: '#cbd5e1' },
+                        grid: { color: '#1e293b' }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        labels: {
+                            color: '#f8fafc',
+                            usePointStyle: false,
+                            boxWidth: 18,
+                            boxHeight: 10
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        titleColor: '#38bdf8',
+                        bodyColor: '#f8fafc',
+                        borderColor: '#38bdf8',
+                        borderWidth: 1,
+                        callbacks: {
+                            afterBody(items) {
+                                if (!items.length) return '';
+                                const idx = viewStart + items[0].dataIndex;
+                                const row = fullData[idx];
+                                if (!row) return '';
+                                return [
+                                    `KD：${row.k} / ${row.d}`,
+                                    `恐慌指數(VIX)：${row.vix}`,
+                                    `翻身買點：${row.signal ? '是' : '否'}`
+                                ];
+                            }
+                        }
+                    }
+                }
+            },
+            plugins: [cursorPlugin]
+        });
+    }
+
+    function renderRangeSlider() {
+        const wrap = document.getElementById('rangeTrackWrap');
+        const canvas = document.getElementById('rangeCanvas');
+        const leftHandle = document.getElementById('leftHandle');
+        const rightHandle = document.getElementById('rightHandle');
+        const rangeText = document.getElementById('rangeText');
+
+        if (!fullData.length) return;
+
+        const rect = wrap.getBoundingClientRect();
+        const width = Math.max(100, Math.floor(rect.width));
+        const height = Math.max(36, Math.floor(rect.height));
+        const dpr = window.devicePixelRatio || 1;
+
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        const total = fullData.length;
+        const closes = fullData.map(d => d.close);
+        const minP = Math.min(...closes);
+        const maxP = Math.max(...closes);
+        const spanP = Math.max(1e-6, maxP - minP);
+
+        const toX = (i) => (total <= 1 ? 0 : (i / (total - 1)) * width);
+        const toY = (v) => height - 6 - ((v - minP) / spanP) * (height - 12);
+
+        ctx.beginPath();
+        closes.forEach((v, i) => {
+            const x = toX(i);
+            const y = toY(v);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        fullData.forEach((row, i) => {
+            if (row.signal) {
+                const sx = toX(i);
+                ctx.beginPath();
+                ctx.moveTo(sx, 0);
+                ctx.lineTo(sx, height);
+                ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
             }
+        });
+
+        const startRatio = viewStart / Math.max(1, total - 1);
+        const endRatio = Math.max(0, viewEnd - 1) / Math.max(1, total - 1);
+        const leftPx = Math.max(0, Math.min(width, startRatio * width));
+        const rightPx = Math.max(leftPx + 8, Math.min(width, endRatio * width));
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+        ctx.fillRect(0, 0, leftPx, height);
+        ctx.fillRect(rightPx, 0, Math.max(0, width - rightPx), height);
+
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.fillRect(leftPx, 0, rightPx - leftPx, height);
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(leftPx, 0.75, Math.max(2, rightPx - leftPx), height - 1.5);
+        ctx.restore();
+
+        leftHandle.style.left = `${leftPx}px`;
+        rightHandle.style.left = `${rightPx}px`;
+
+        const sDate = fullData[viewStart]?.date || '';
+        const eDate = fullData[Math.max(viewStart, viewEnd - 1)]?.date || '';
+        rangeText.innerText =
+            `選取區間：${sDate} ～ ${eDate}（共 ${viewEnd - viewStart} 根K棒 / 近1年共 ${total} 根）`;
+    }
+
+    function clientXToBarIndex(clientX) {
+        const wrap = document.getElementById('rangeTrackWrap');
+        const rect = wrap.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+        return Math.round(ratio * Math.max(0, fullData.length - 1));
+    }
+
+    function initRangeInteractions() {
+        const leftHandle = document.getElementById('leftHandle');
+        const rightHandle = document.getElementById('rightHandle');
+        const canvas = document.getElementById('rangeCanvas');
+
+        const beginDrag = (mode, clientX) => {
+            if (!fullData.length) return;
+            dragMode = mode;
+            dragStartX = clientX;
+            dragInitStart = viewStart;
+            dragInitEnd = viewEnd;
+        };
+
+        leftHandle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            beginDrag('left', e.clientX);
+        });
+        rightHandle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            beginDrag('right', e.clientX);
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!fullData.length) return;
+            const rect = canvas.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const total = Math.max(1, fullData.length - 1);
+            const leftPx = (viewStart / total) * rect.width;
+            const rightPx = (Math.max(viewStart, viewEnd - 1) / total) * rect.width;
+
+            if (clickX >= leftPx && clickX <= rightPx) {
+                beginDrag('move', e.clientX);
+            } else {
+                const clickedBar = clientXToBarIndex(e.clientX);
+                const span = Math.max(MIN_VISIBLE_BARS, viewEnd - viewStart);
+                const newStart = Math.max(0, Math.min(fullData.length - span, clickedBar - Math.floor(span / 2)));
+                viewStart = newStart;
+                viewEnd = Math.min(fullData.length, newStart + span);
+                selectedIdx = Math.max(viewStart, Math.min(viewEnd - 1, clickedBar));
+                renderAllViews();
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!dragMode || !fullData.length) return;
+            const wrap = document.getElementById('rangeTrackWrap');
+            const rect = wrap.getBoundingClientRect();
+            const deltaRatio = (e.clientX - dragStartX) / Math.max(1, rect.width);
+            const deltaBars = Math.round(deltaRatio * Math.max(1, fullData.length - 1));
+            const minSpan = Math.min(MIN_VISIBLE_BARS, fullData.length);
+
+            if (dragMode === 'left') {
+                const maxStart = Math.max(0, dragInitEnd - minSpan);
+                viewStart = Math.max(0, Math.min(maxStart, dragInitStart + deltaBars));
+            } else if (dragMode === 'right') {
+                const minEnd = Math.min(fullData.length, dragInitStart + minSpan);
+                viewEnd = Math.max(minEnd, Math.min(fullData.length, dragInitEnd + deltaBars));
+            } else if (dragMode === 'move') {
+                const span = dragInitEnd - dragInitStart;
+                let nextStart = dragInitStart + deltaBars;
+                let nextEnd = dragInitEnd + deltaBars;
+                if (nextStart < 0) {
+                    nextStart = 0;
+                    nextEnd = span;
+                }
+                if (nextEnd > fullData.length) {
+                    nextEnd = fullData.length;
+                    nextStart = Math.max(0, fullData.length - span);
+                }
+                viewStart = nextStart;
+                viewEnd = nextEnd;
+            }
+
+            selectedIdx = Math.max(viewStart, Math.min(viewEnd - 1, selectedIdx ?? viewEnd - 1));
+            renderAllViews();
+        });
+
+        window.addEventListener('mouseup', () => {
+            dragMode = null;
+        });
+
+        window.addEventListener('resize', () => {
+            renderRangeSlider();
         });
     }
 
@@ -135,17 +699,18 @@
     }
 
     setInterval(() => {
-        if(autoRefresh) {
+        if (autoRefresh) {
             countdown--;
-            if(countdown <= 0) {
+            if (countdown <= 0) {
                 countdown = 15;
-                fetchData();
+                fetchData(true);
             }
             document.getElementById('autoBtn').innerText = `自動15秒：開 (${countdown}s)`;
         }
     }, 1000);
 
-    fetchData();
+    initRangeInteractions();
+    fetchData(false);
 </script>
 </body>
 </html>

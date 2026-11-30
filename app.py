@@ -3,35 +3,37 @@ import uuid
 from functools import wraps
 from flask import Flask, render_template, jsonify, request, session, redirect, url_for
 from market_engine import (
+    DEFAULT_LOOKBACK_PERIOD,
     get_market_data,
     compute_synergy_signal,
     calibrate_formula_coefficients,
     _clean_symbol_for_display,
     record_visit,
     update_stay_duration,
-    get_analytics_summary
+    get_analytics_summary,
 )
 import pandas as pd
 
 app = Flask(__name__, template_folder=".")
 app.secret_key = os.environ.get("SECRET_KEY", "trend_gold_secret_key_2026")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")  # 預設後台密碼
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
 
-# 驗證裝飾器
+
 def admin_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if not session.get("is_admin"):
             return redirect(url_for("admin_login"))
         return f(*args, **kwargs)
+
     return decorated_function
+
 
 @app.before_request
 def track_visitor():
-    # 忽略 API 與靜態檔案
     if request.path.startswith("/api/") or request.path.startswith("/admin"):
         return
-    
+
     if "user_session_id" not in session:
         session["user_session_id"] = str(uuid.uuid4())
         ip = request.headers.get("X-Forwarded-For", request.remote_addr)
@@ -41,11 +43,12 @@ def track_visitor():
         referrer = request.referrer or "直接造訪"
         record_visit(session["user_session_id"], ip, user_agent, referrer)
 
+
 @app.route("/")
 def index():
     return render_template("index.html")
 
-# 追蹤心跳包（計算停留時間）
+
 @app.route("/api/ping", methods=["POST"])
 def api_ping():
     data = request.json or {}
@@ -55,12 +58,12 @@ def api_ping():
         update_stay_duration(session_id, duration)
     return jsonify({"status": "ok"})
 
-# 行情 API
+
 @app.route("/api/stock_data", methods=["GET"])
 def api_stock_data():
     symbol = request.args.get("symbol", "^TWII")
     interval = request.args.get("interval", "1d")
-    period = request.args.get("period", "8y")
+    period = DEFAULT_LOOKBACK_PERIOD
 
     try:
         df = get_market_data(symbol, interval=interval, period=period)
@@ -75,31 +78,36 @@ def api_stock_data():
 
         for i in range(len(df)):
             row = df.iloc[i]
-            records.append({
-                "date": dates[i],
-                "close": round(float(row["Close"]), 2),
-                "open": round(float(row["Open"]), 2),
-                "high": round(float(row["High"]), 2),
-                "low": round(float(row["Low"]), 2),
-                "ma5": round(float(row["MA5"]), 2) if pd.notna(row["MA5"]) else None,
-                "ma20": round(float(row["MA20"]), 2) if pd.notna(row["MA20"]) else None,
-                "k": round(float(row["K"]), 1),
-                "d": round(float(row["D"]), 1),
-                "vix": round(float(row["VIX"]), 1),
-                "signal": bool(row["Is_VIX_Purple_Synergy"])
-            })
+            records.append(
+                {
+                    "date": dates[i],
+                    "close": round(float(row["Close"]), 2),
+                    "open": round(float(row["Open"]), 2),
+                    "high": round(float(row["High"]), 2),
+                    "low": round(float(row["Low"]), 2),
+                    "ma5": round(float(row["MA5"]), 2) if pd.notna(row["MA5"]) else None,
+                    "ma20": round(float(row["MA20"]), 2) if pd.notna(row["MA20"]) else None,
+                    "k": round(float(row["K"]), 1),
+                    "d": round(float(row["D"]), 1),
+                    "vix": round(float(row["VIX"]), 1),
+                    "signal": bool(row["Is_VIX_Purple_Synergy"]),
+                }
+            )
 
-        return jsonify({
-            "status": "success",
-            "title": disp_title,
-            "clean_code": clean_code,
-            "calibration": calibration_res,
-            "data": records
-        })
+        return jsonify(
+            {
+                "status": "success",
+                "title": disp_title,
+                "clean_code": clean_code,
+                "window": "近1年",
+                "calibration": calibration_res,
+                "data": records,
+            }
+        )
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
 
-# 管理後台登入
+
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     error = None
@@ -110,8 +118,8 @@ def admin_login():
             return redirect(url_for("admin_dashboard"))
         else:
             error = "密碼錯誤，請重新輸入"
-            
-    return f'''
+
+    return f"""
     <!DOCTYPE html>
     <html lang="zh-TW">
     <head><title>管理員登入</title>
@@ -134,31 +142,38 @@ def admin_login():
         </div>
     </body>
     </html>
-    '''
+    """
 
-# 管理後台登出
+
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("is_admin", None)
     return redirect(url_for("admin_login"))
 
-# 管理後台主頁
+
 @app.route("/admin")
 @admin_required
 def admin_dashboard():
     analytics = get_analytics_summary()
-    
-    top_ref_html = "".join([f"<li>{r[0]}: <b>{r[1]}</b> 次</li>" for r in analytics["top_referrers"]]) or "<li>尚無紀錄</li>"
-    logs_html = "".join([
-        f"<tr><td>{l[0]} {l[1]}</td><td>{l[2]}</td><td>{l[3]} 秒</td><td>{l[4]}</td></tr>" 
-        for l in analytics["recent_logs"]
-    ]) or "<tr><td colspan='4'>尚無訪客紀錄</td></tr>"
-    
-    return f'''
+
+    top_ref_html = (
+        "".join([f"<li>{r[0]}: <b>{r[1]}</b> 次</li>" for r in analytics["top_referrers"]]) or "<li>尚無紀錄</li>"
+    )
+    logs_html = (
+        "".join(
+            [
+                f"<tr><td>{l[0]} {l[1]}</td><td>{l[2]}</td><td>{l[3]} 秒</td><td>{l[4]}</td></tr>"
+                for l in analytics["recent_logs"]
+            ]
+        )
+        or "<tr><td colspan='4'>尚無訪客紀錄</td></tr>"
+    )
+
+    return f"""
     <!DOCTYPE html>
     <html lang="zh-TW">
     <head>
-        <title>訪客數據數據後台</title>
+        <title>訪客數據後台</title>
         <style>
             body {{ background-color: #0f172a; color: #f8fafc; font-family: sans-serif; padding: 20px; }}
             .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 15px; }}
@@ -177,7 +192,7 @@ def admin_dashboard():
             <h2>📊 看盤網站訪客分析儀表板</h2>
             <div><a href="/admin/logout">安全登出</a></div>
         </div>
-        
+
         <div class="grid">
             <div class="card"><h3>今日總點擊 (PV)</h3><div class="num">{analytics['today_pv']}</div></div>
             <div class="card"><h3>今日獨立訪客 (UV)</h3><div class="num">{analytics['today_uv']}</div></div>
@@ -204,7 +219,8 @@ def admin_dashboard():
         </div>
     </body>
     </html>
-    '''
+    """
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
